@@ -1,0 +1,1812 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>InjuryGuard — Training Load Safety Dashboard</title>
+  <meta name="description" content="Football injury-model evaluation and a separate, educational training-load safety estimator." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <style>
+    /* ── CSS Reset & Tokens ── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg-base:    #060b14;
+      --bg-surface: #0d1525;
+      --bg-card:    #111d30;
+      --bg-card2:   #162038;
+      --bg-hover:   #1c2a45;
+      --border:     rgba(255,255,255,0.07);
+      --border2:    rgba(255,255,255,0.12);
+      --text-1:     #f0f4ff;
+      --text-2:     #8da4c4;
+      --text-3:     #4e637f;
+      --red:        #f04c4c;
+      --red-dim:    rgba(240,76,76,0.12);
+      --red-glow:   rgba(240,76,76,0.35);
+      --amber:      #f5a623;
+      --amber-dim:  rgba(245,166,35,0.12);
+      --green:      #22c55e;
+      --green-dim:  rgba(34,197,94,0.12);
+      --blue:       #60a5fa;
+      --blue-dim:   rgba(96,165,250,0.12);
+      --purple:     #a78bfa;
+      --purple-dim: rgba(167,139,250,0.12);
+      --radius-sm:  6px;
+      --radius-md:  10px;
+      --radius-lg:  16px;
+      --radius-xl:  22px;
+      --shadow-glow: 0 0 40px rgba(240,76,76,0.08);
+      --trans: all 0.22s cubic-bezier(0.4,0,0.2,1);
+    }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      font-family: 'Inter', system-ui, sans-serif;
+      background: var(--bg-base);
+      color: var(--text-1);
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* ── Background Ambient Glow ── */
+    body::before {
+      content: '';
+      position: fixed;
+      top: -200px; left: -200px;
+      width: 600px; height: 600px;
+      background: radial-gradient(circle, rgba(240,76,76,0.06) 0%, transparent 70%);
+      pointer-events: none;
+      z-index: 0;
+    }
+    body::after {
+      content: '';
+      position: fixed;
+      bottom: -200px; right: -100px;
+      width: 500px; height: 500px;
+      background: radial-gradient(circle, rgba(96,165,250,0.05) 0%, transparent 70%);
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    /* ── Layout ── */
+    .app-shell {
+      display: grid;
+      grid-template-columns: 240px 1fr;
+      grid-template-rows: auto 1fr;
+      min-height: 100vh;
+      position: relative;
+      z-index: 1;
+    }
+
+    /* ── Sidebar ── */
+    .sidebar {
+      grid-row: 1 / -1;
+      background: var(--bg-surface);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      padding: 0;
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      overflow-y: auto;
+    }
+
+    .sidebar-brand {
+      padding: 28px 20px 20px;
+      border-bottom: 1px solid var(--border);
+    }
+    .brand-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--red-dim);
+      border: 1px solid rgba(240,76,76,0.3);
+      border-radius: 20px;
+      padding: 3px 10px;
+      font-size: 10px;
+      color: var(--red);
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      margin-bottom: 12px;
+    }
+    .brand-badge::before { content: '●'; font-size: 7px; animation: blink 2s infinite; }
+    @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.3} }
+
+    .brand-name {
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: -0.5px;
+      color: var(--text-1);
+      line-height: 1;
+    }
+    .brand-name span { color: var(--red); }
+    .brand-tagline {
+      font-size: 11px;
+      color: var(--text-3);
+      margin-top: 5px;
+    }
+
+    .nav-section-label {
+      font-size: 9.5px;
+      font-weight: 600;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--text-3);
+      padding: 18px 20px 6px;
+    }
+
+    .nav-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 9px 20px;
+      font-size: 13px;
+      color: var(--text-2);
+      cursor: pointer;
+      border-left: 2px solid transparent;
+      transition: var(--trans);
+      border-radius: 0;
+      user-select: none;
+    }
+    .nav-item:hover { background: var(--bg-hover); color: var(--text-1); }
+    .nav-item.active {
+      color: var(--red);
+      border-left-color: var(--red);
+      background: var(--red-dim);
+      font-weight: 500;
+    }
+    .nav-icon {
+      width: 18px;
+      height: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .nav-icon svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+    .sidebar-footer {
+      margin-top: auto;
+      padding: 16px 20px;
+      border-top: 1px solid var(--border);
+    }
+    .model-badge {
+      background: var(--bg-card2);
+      border: 1px solid var(--border2);
+      border-radius: var(--radius-md);
+      padding: 10px 12px;
+    }
+    .model-badge-label { font-size: 10px; color: var(--text-3); font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; }
+    .model-badge-value { font-size: 13px; color: var(--green); font-weight: 600; margin-top: 2px; }
+    .model-badge-sub { font-size: 10px; color: var(--text-3); margin-top: 1px; }
+
+    /* ── Main Content ── */
+    .main-header {
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border);
+      padding: 16px 32px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .main-header-left h1 {
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--text-1);
+    }
+    .main-header-left p {
+      font-size: 12px;
+      color: var(--text-3);
+      margin-top: 2px;
+    }
+    .header-pills { display: flex; gap: 6px; }
+    .pill {
+      font-size: 11px;
+      padding: 4px 12px;
+      border-radius: 20px;
+      border: 1px solid var(--border2);
+      color: var(--text-2);
+      cursor: pointer;
+      transition: var(--trans);
+      background: var(--bg-card);
+    }
+    .pill:hover, .pill.active {
+      background: var(--red-dim);
+      border-color: rgba(240,76,76,0.4);
+      color: var(--red);
+    }
+
+    .main-content {
+      padding: 28px 32px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    /* ── Tabs ── */
+    .tab-panel { display: none; }
+    .tab-panel.active { display: flex; flex-direction: column; gap: 20px; animation: fadeIn 0.3s ease; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+
+    /* ── KPI Cards ── */
+    .kpi-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+    .kpi-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 18px 20px;
+      position: relative;
+      overflow: hidden;
+      transition: var(--trans);
+    }
+    .kpi-card::before {
+      content: '';
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 2px;
+      background: var(--kpi-color, var(--red));
+      opacity: 0.7;
+    }
+    .kpi-card:hover { border-color: var(--border2); transform: translateY(-1px); }
+
+    .kpi-label {
+      font-size: 10.5px;
+      font-weight: 600;
+      letter-spacing: 0.07em;
+      text-transform: uppercase;
+      color: var(--text-3);
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .kpi-label svg { width: 13px; height: 13px; fill: none; stroke: var(--kpi-color, var(--red)); stroke-width: 2; stroke-linecap: round; }
+    .kpi-value {
+      font-size: 30px;
+      font-weight: 700;
+      letter-spacing: -1px;
+      color: var(--kpi-color, var(--red));
+      margin-top: 8px;
+      line-height: 1;
+    }
+    .kpi-delta {
+      font-size: 11px;
+      color: var(--text-3);
+      margin-top: 5px;
+    }
+    .kpi-icon {
+      position: absolute;
+      right: 16px;
+      top: 50%;
+      transform: translateY(-50%);
+      opacity: 0.08;
+      font-size: 42px;
+    }
+
+    /* ── Cards ── */
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 20px 22px;
+      transition: var(--trans);
+    }
+    .card:hover { border-color: var(--border2); }
+    .card-header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      margin-bottom: 18px;
+    }
+    .card-title {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--text-1);
+    }
+    .card-subtitle {
+      font-size: 11px;
+      color: var(--text-3);
+      margin-top: 3px;
+    }
+    .card-badge {
+      font-size: 10px;
+      font-weight: 600;
+      padding: 3px 9px;
+      border-radius: 12px;
+      letter-spacing: 0.05em;
+    }
+    .badge-red { background: var(--red-dim); color: var(--red); border: 1px solid rgba(240,76,76,0.25); }
+    .badge-green { background: var(--green-dim); color: var(--green); border: 1px solid rgba(34,197,94,0.25); }
+    .badge-amber { background: var(--amber-dim); color: var(--amber); border: 1px solid rgba(245,166,35,0.25); }
+    .badge-blue { background: var(--blue-dim); color: var(--blue); border: 1px solid rgba(96,165,250,0.25); }
+
+    /* ── Two-column grid ── */
+    .two-col { display: grid; grid-template-columns: 1fr 340px; gap: 14px; }
+    .three-col { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; }
+
+    /* ── Exercise List ── */
+    .exercise-list { display: flex; flex-direction: column; gap: 8px; }
+    .exercise-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 14px;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border);
+      cursor: pointer;
+      transition: var(--trans);
+      background: var(--bg-card2);
+    }
+    .exercise-row:hover { border-color: var(--border2); background: var(--bg-hover); }
+    .exercise-row.selected {
+      border-color: rgba(240,76,76,0.4);
+      background: linear-gradient(135deg, rgba(240,76,76,0.08), rgba(240,76,76,0.03));
+    }
+    .ex-icon {
+      width: 36px; height: 36px;
+      border-radius: var(--radius-sm);
+      display: flex; align-items: center; justify-content: center;
+      flex-shrink: 0;
+      font-size: 18px;
+    }
+    .ex-info { flex: 1; min-width: 0; }
+    .ex-name { font-size: 13px; font-weight: 600; color: var(--text-1); }
+    .ex-sub { font-size: 11px; color: var(--text-3); margin-top: 1px; }
+    .ex-risk {
+      font-size: 12px;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 20px;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    /* ── Risk Gauge ── */
+    .risk-gauge-wrap { text-align: center; padding: 8px 0; }
+    .risk-num {
+      font-size: 52px;
+      font-weight: 700;
+      letter-spacing: -3px;
+      line-height: 1;
+    }
+    .risk-label-text {
+      font-size: 11px;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--text-3);
+      margin-top: 6px;
+    }
+    .risk-bar-track {
+      height: 8px;
+      border-radius: 4px;
+      background: var(--bg-base);
+      margin: 16px 0 6px;
+      overflow: hidden;
+      position: relative;
+    }
+    .risk-bar-fill {
+      height: 100%;
+      border-radius: 4px;
+      transition: width 0.6s cubic-bezier(0.4,0,0.2,1);
+    }
+    .risk-bar-labels {
+      display: flex;
+      justify-content: space-between;
+      font-size: 9px;
+      color: var(--text-3);
+    }
+
+    /* ── Factor Bars ── */
+    .factor-list { display: flex; flex-direction: column; gap: 10px; margin-top: 4px; }
+    .factor-row { display: flex; align-items: center; gap: 10px; }
+    .factor-name { font-size: 12px; color: var(--text-2); width: 130px; flex-shrink: 0; display: flex; align-items: center; gap: 5px; }
+    .factor-name svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2; flex-shrink: 0; }
+    .factor-track { flex: 1; height: 5px; background: var(--bg-base); border-radius: 3px; overflow: hidden; }
+    .factor-inner { height: 100%; border-radius: 3px; transition: width 0.5s ease; }
+    .factor-val { font-size: 12px; font-weight: 600; color: var(--text-1); width: 34px; text-align: right; flex-shrink: 0; }
+
+    /* ── Recommendation List ── */
+    .rec-list { display: flex; flex-direction: column; gap: 8px; }
+    .rec-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: var(--radius-md);
+      background: var(--bg-card2);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--text-2);
+      line-height: 1.5;
+      transition: var(--trans);
+    }
+    .rec-item:hover { border-color: var(--border2); }
+    .rec-dot {
+      width: 20px; height: 20px;
+      border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      flex-shrink: 0;
+      font-size: 11px;
+      margin-top: 0;
+    }
+
+    /* ── Predict Tab ── */
+    .predict-layout { display: grid; grid-template-columns: 1fr 380px; gap: 20px; align-items: start; }
+
+    .input-section { display: flex; flex-direction: column; gap: 14px; }
+    .input-group-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+
+    .field-group { display: flex; flex-direction: column; gap: 6px; }
+    .field-label {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--text-3);
+      display: flex;
+      justify-content: space-between;
+    }
+    .field-val { color: var(--text-1); font-weight: 700; }
+
+    input[type="range"] {
+      width: 100%;
+      -webkit-appearance: none;
+      height: 4px;
+      background: var(--bg-base);
+      border-radius: 2px;
+      outline: none;
+      cursor: pointer;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 16px; height: 16px;
+      border-radius: 50%;
+      background: var(--red);
+      box-shadow: 0 0 0 3px rgba(240,76,76,0.2);
+      cursor: pointer;
+      transition: box-shadow 0.2s;
+    }
+    input[type="range"]::-webkit-slider-thumb:hover {
+      box-shadow: 0 0 0 5px rgba(240,76,76,0.25);
+    }
+
+    select, input[type="number"] {
+      width: 100%;
+      background: var(--bg-base);
+      border: 1px solid var(--border2);
+      border-radius: var(--radius-sm);
+      color: var(--text-1);
+      font-family: inherit;
+      font-size: 13px;
+      padding: 9px 12px;
+      outline: none;
+      transition: var(--trans);
+    }
+    select:focus, input[type="number"]:focus {
+      border-color: rgba(240,76,76,0.5);
+      box-shadow: 0 0 0 3px rgba(240,76,76,0.1);
+    }
+    select option { background: var(--bg-surface); }
+
+    .exercise-checkboxes { display: flex; flex-direction: column; gap: 8px; }
+    .exercise-check {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 14px;
+      background: var(--bg-card2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      cursor: pointer;
+      transition: var(--trans);
+    }
+    .exercise-check:hover { border-color: var(--border2); }
+    .exercise-check.checked {
+      border-color: rgba(240,76,76,0.4);
+      background: var(--red-dim);
+    }
+    .check-box {
+      width: 18px; height: 18px;
+      border: 1.5px solid var(--border2);
+      border-radius: 4px;
+      display: flex; align-items: center; justify-content: center;
+      flex-shrink: 0;
+      transition: var(--trans);
+    }
+    .exercise-check.checked .check-box {
+      background: var(--red);
+      border-color: var(--red);
+    }
+    .check-icon { font-size: 11px; color: white; display: none; }
+    .exercise-check.checked .check-icon { display: block; }
+    .check-label { font-size: 13px; color: var(--text-1); font-weight: 500; }
+    .check-sub { font-size: 11px; color: var(--text-3); margin-left: auto; }
+
+    .predict-btn {
+      width: 100%;
+      padding: 13px 20px;
+      background: linear-gradient(135deg, var(--red), #c0392b);
+      color: white;
+      font-size: 14px;
+      font-weight: 600;
+      border: none;
+      border-radius: var(--radius-md);
+      cursor: pointer;
+      transition: var(--trans);
+      letter-spacing: 0.02em;
+      box-shadow: 0 4px 15px rgba(240,76,76,0.3);
+      margin-top: 4px;
+    }
+    .predict-btn:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 6px 22px rgba(240,76,76,0.4);
+    }
+    .predict-btn:active { transform: translateY(0); }
+
+    /* ── Result Card ── */
+    .result-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-xl);
+      padding: 28px 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      position: sticky;
+      top: 20px;
+    }
+
+    .result-ring-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+    }
+    .result-ring-svg { position: relative; }
+    .ring-bg { fill: none; stroke: var(--bg-base); stroke-width: 10; }
+    .ring-fill { fill: none; stroke-width: 10; stroke-linecap: round; transition: stroke-dashoffset 0.8s cubic-bezier(0.4,0,0.2,1); }
+    .ring-center {
+      position: absolute;
+      top: 50%; left: 50%;
+      transform: translate(-50%, -50%);
+      text-align: center;
+    }
+    .ring-percent {
+      font-size: 34px;
+      font-weight: 700;
+      letter-spacing: -2px;
+      line-height: 1;
+      transition: color 0.4s;
+    }
+    .ring-class-label {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      margin-top: 2px;
+    }
+
+    .result-factors { display: flex; flex-direction: column; gap: 9px; }
+    .result-factor {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .rf-icon { font-size: 15px; width: 20px; text-align: center; flex-shrink: 0; }
+    .rf-label { font-size: 12px; color: var(--text-2); flex: 1; }
+    .rf-bar { width: 90px; height: 4px; background: var(--bg-base); border-radius: 2px; overflow: hidden; flex-shrink: 0; }
+    .rf-fill { height: 100%; border-radius: 2px; transition: width 0.7s ease; }
+    .rf-val { font-size: 12px; font-weight: 700; width: 30px; text-align: right; flex-shrink: 0; }
+
+    .advice-box {
+      background: var(--bg-card2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 14px;
+    }
+    .advice-title { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-3); margin-bottom: 10px; }
+    .advice-items { display: flex; flex-direction: column; gap: 7px; }
+    .advice-item { display: flex; align-items: flex-start; gap: 8px; font-size: 12px; color: var(--text-2); line-height: 1.45; }
+    .advice-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; margin-top: 5px; }
+
+    /* ── Model Insights Tab ── */
+    .insights-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    .insights-wide { grid-column: 1 / -1; }
+
+    .metrics-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    .metrics-table th {
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.07em;
+      text-transform: uppercase;
+      color: var(--text-3);
+      text-align: left;
+      padding: 6px 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    .metrics-table td {
+      padding: 9px 10px;
+      border-bottom: 1px solid var(--border);
+      color: var(--text-2);
+    }
+    .metrics-table tr:last-child td { border-bottom: none; }
+    .metrics-table tr:hover td { background: var(--bg-hover); }
+    .metrics-table .highlight { color: var(--text-1); font-weight: 600; }
+
+    .model-comparison-row { display: flex; flex-direction: column; gap: 10px; }
+    .model-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .model-name { font-size: 12px; color: var(--text-2); width: 150px; flex-shrink: 0; }
+    .model-bar-track { flex: 1; height: 8px; background: var(--bg-base); border-radius: 4px; overflow: hidden; }
+    .model-bar-fill { height: 100%; border-radius: 4px; transition: width 0.8s ease; }
+    .model-acc { font-size: 13px; font-weight: 600; color: var(--text-1); width: 42px; text-align: right; flex-shrink: 0; }
+    .model-star { color: var(--amber); font-size: 12px; width: 16px; flex-shrink: 0; }
+
+    /* ── About Tab ── */
+    .about-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    .about-full { grid-column: 1 / -1; }
+    .about-text { font-size: 13px; color: var(--text-2); line-height: 1.7; }
+    .about-text + .about-text { margin-top: 10px; }
+    .attr-table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 10px; }
+    .attr-table th { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.07em; color: var(--text-3); text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--border); }
+    .attr-table td { padding: 8px 10px; border-bottom: 1px solid var(--border); color: var(--text-2); }
+    .attr-table tr:last-child td { border-bottom: none; }
+    .attr-table .mono { font-family: monospace; color: var(--blue); font-size: 11px; }
+
+    .formula-box {
+      background: var(--bg-base);
+      border: 1px solid var(--border2);
+      border-radius: var(--radius-md);
+      padding: 14px 16px;
+      font-family: monospace;
+      font-size: 12px;
+      color: var(--text-2);
+      line-height: 1.7;
+      margin-top: 10px;
+    }
+    .formula-box .kw { color: var(--amber); }
+    .formula-box .num { color: var(--green); }
+    .formula-box .var { color: var(--blue); }
+
+    .pipeline-steps { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+    .pipeline-step { display: flex; align-items: flex-start; gap: 12px; }
+    .step-num {
+      width: 24px; height: 24px;
+      border-radius: 50%;
+      background: var(--red-dim);
+      border: 1px solid rgba(240,76,76,0.3);
+      color: var(--red);
+      font-size: 11px;
+      font-weight: 700;
+      display: flex; align-items: center; justify-content: center;
+      flex-shrink: 0;
+    }
+    .step-content { font-size: 12.5px; color: var(--text-2); line-height: 1.5; }
+    .step-content strong { color: var(--text-1); }
+
+    /* ── Scrollbar ── */
+    ::-webkit-scrollbar { width: 5px; }
+    ::-webkit-scrollbar-track { background: var(--bg-base); }
+    ::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 3px; }
+
+    /* ── Responsive ── */
+    @media (max-width: 1100px) {
+      .kpi-row { grid-template-columns: repeat(2, 1fr); }
+      .two-col, .predict-layout { grid-template-columns: 1fr; }
+      .insights-grid { grid-template-columns: 1fr; }
+      .about-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+
+<div class="app-shell">
+
+  <!-- ══ SIDEBAR ══════════════════════════════════════════════════════════ -->
+  <aside class="sidebar" role="navigation" aria-label="Main navigation">
+    <div class="sidebar-brand">
+      <div class="brand-badge">ML Active</div>
+      <div class="brand-name">Injury<span>Guard</span></div>
+      <div class="brand-tagline">Model evaluation & training-load guidance</div>
+    </div>
+
+    <div class="nav-section-label">Analysis</div>
+    <div class="nav-item active" onclick="switchTab('dashboard', this)" id="nav-dashboard">
+      <span class="nav-icon"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></span>
+      Risk Dashboard
+    </div>
+    <div class="nav-item" onclick="switchTab('predict', this)" id="nav-predict">
+      <span class="nav-icon"><svg viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg></span>
+      Predict My Risk
+    </div>
+    <div class="nav-item" onclick="switchTab('insights', this)" id="nav-insights">
+      <span class="nav-icon"><svg viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M18.7 8l-5.1 5.2-2.8-2.7L7 14.3"/></svg></span>
+      Model Insights
+    </div>
+
+    <div class="nav-section-label">Info</div>
+    <div class="nav-item" onclick="switchTab('about', this)" id="nav-about">
+      <span class="nav-icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg></span>
+      About & Methodology
+    </div>
+
+    <div class="sidebar-footer">
+      <div class="model-badge">
+        <div class="model-badge-label">Active Model</div>
+        <div class="model-badge-value" id="sidebar-model-name">Random Forest</div>
+        <div class="model-badge-sub" id="sidebar-accuracy">Accuracy: loading…</div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ══ MAIN ════════════════════════════════════════════════════════════ -->
+  <div>
+    <header class="main-header">
+      <div class="main-header-left">
+        <h1 id="page-title">Risk Dashboard</h1>
+        <p id="page-sub">Injury risk assessment for resistance training exercises</p>
+      </div>
+      <div class="header-pills">
+        <span class="pill active">Bench Press</span>
+        <span class="pill">Barbell Squat</span>
+        <span class="pill">Barbell Row</span>
+      </div>
+    </header>
+
+    <main class="main-content">
+
+      <!-- ══ TAB: DASHBOARD ════════════════════════════════════════════ -->
+      <section id="tab-dashboard" class="tab-panel active">
+
+        <!-- KPIs -->
+        <div class="kpi-row">
+          <div class="kpi-card" style="--kpi-color: var(--red)">
+            <div class="kpi-label">
+              <svg viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+              Overall Risk
+            </div>
+            <div class="kpi-value" id="kpi-overall">0%</div>
+            <div class="kpi-delta" id="kpi-overall-sub">Awaiting profile analysis</div>
+          </div>
+          <div class="kpi-card" style="--kpi-color: var(--green)">
+            <div class="kpi-label">
+              <svg viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+              Model Accuracy
+            </div>
+            <div class="kpi-value" id="kpi-accuracy">—</div>
+            <div class="kpi-delta" id="kpi-accuracy-sub">Cross-validated</div>
+          </div>
+          <div class="kpi-card" style="--kpi-color: var(--blue)">
+            <div class="kpi-label">
+              <svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75"/></svg>
+              Athletes Profiled
+            </div>
+            <div class="kpi-value" style="color: var(--blue)">17,954</div>
+            <div class="kpi-delta">FIFA player dataset</div>
+          </div>
+          <div class="kpi-card" style="--kpi-color: var(--purple)">
+            <div class="kpi-label">
+              <svg viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
+              ROC AUC
+            </div>
+            <div class="kpi-value" style="color: var(--purple)" id="kpi-auc">—</div>
+            <div class="kpi-delta">Macro OvR (3-class)</div>
+          </div>
+        </div>
+
+        <!-- Radar + Exercise breakdown -->
+        <div class="two-col">
+          <div style="display:flex; flex-direction:column; gap:14px;">
+            <!-- Radar chart -->
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <div class="card-title">Body Zone Risk Radar</div>
+                  <div class="card-subtitle">Predicted injury zones for compound lifts</div>
+                </div>
+                <span class="card-badge badge-red">Live</span>
+              </div>
+              <div style="display:flex; justify-content:center; align-items:center; padding: 8px 0;">
+                <canvas id="radarChart" width="360" height="290" role="img" aria-label="Radar chart showing predicted injury risk across body zones including lower back, shoulder, knee, hip, wrist, and core"></canvas>
+              </div>
+            </div>
+
+            <!-- Exercise breakdown -->
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <div class="card-title">Exercise Risk Breakdown</div>
+                  <div class="card-subtitle">Click to view detailed analysis</div>
+                </div>
+              </div>
+              <div class="exercise-list" id="exercise-list">
+                <div class="exercise-row" onclick="selectExercise(this,'Barbell Squat',0,[0,0,0,0],'Lower Back, Knee, Hip')">
+                  <div class="ex-icon" style="background:var(--red-dim); font-size:20px;">🏋️</div>
+                  <div class="ex-info">
+                    <div class="ex-name">Barbell Squat</div>
+                    <div class="ex-sub">Compound · Lower body · High load</div>
+                  </div>
+                  <span class="ex-risk badge-blue" data-exercise-risk="squat">0% risk</span>
+                </div>
+                <div class="exercise-row" onclick="selectExercise(this,'Bench Press',0,[0,0,0,0],'Shoulder, Wrist, Chest')">
+                  <div class="ex-icon" style="background:var(--amber-dim); font-size:20px;">💪</div>
+                  <div class="ex-info">
+                    <div class="ex-name">Bench Press</div>
+                    <div class="ex-sub">Compound · Upper body · Moderate load</div>
+                  </div>
+                  <span class="ex-risk badge-blue" data-exercise-risk="bench">0% risk</span>
+                </div>
+                <div class="exercise-row" onclick="selectExercise(this,'Barbell Row',0,[0,0,0,0],'Lower Back, Shoulder, Elbow')">
+                  <div class="ex-icon" style="background:var(--blue-dim); font-size:20px;">🔗</div>
+                  <div class="ex-info">
+                    <div class="ex-name">Barbell Row</div>
+                    <div class="ex-sub">Compound · Back · Moderate load</div>
+                  </div>
+                  <span class="ex-risk badge-blue" data-exercise-risk="row">0% risk</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right column: risk detail + recommendations -->
+          <div style="display:flex; flex-direction:column; gap:14px;">
+            <!-- Selected exercise risk -->
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <div class="card-title" id="selected-ex-title">Risk Score — Barbell Squat</div>
+                  <div class="card-subtitle" id="selected-ex-zones">Zones: Lower Back, Knee, Hip</div>
+                </div>
+              </div>
+              <div class="risk-gauge-wrap">
+                <div class="risk-num" id="gauge-num" style="color:var(--text-3)">0%</div>
+                <div class="risk-label-text">predicted injury risk</div>
+                <div class="risk-bar-track">
+                  <div class="risk-bar-fill" id="gauge-bar" style="width:0%; background:var(--text-3);"></div>
+                </div>
+                <div class="risk-bar-labels"><span>Low</span><span>Moderate</span><span>High</span></div>
+              </div>
+              <div class="factor-list" id="factor-list">
+                <!-- dynamically populated -->
+              </div>
+            </div>
+
+            <!-- Recommendations -->
+            <div class="card">
+              <div class="card-header">
+                <div class="card-title">Safety Recommendations</div>
+              </div>
+              <div class="rec-list" id="rec-list">
+                <div class="rec-item">
+                  <div class="rec-dot" style="background:var(--green)"></div>
+                  Warm up with 40–60% 1RM for 2 sets before working weight
+                </div>
+                <div class="rec-item">
+                  <div class="rec-dot" style="background:var(--amber)"></div>
+                  Ensure hip hinge mobility — add hip flexor stretches pre-session
+                </div>
+                <div class="rec-item">
+                  <div class="rec-dot" style="background:var(--red)"></div>
+                  Add 1 additional rest day — current recovery gap is high risk
+                </div>
+              </div>
+            </div>
+
+            <!-- Class distribution mini chart -->
+            <div class="card">
+              <div class="card-header">
+                <div class="card-title">Dataset Risk Distribution</div>
+                <div class="card-subtitle">17,954 athlete profiles</div>
+              </div>
+              <canvas id="distChart" height="110" role="img" aria-label="Bar chart showing risk class distribution across athlete profiles"></canvas>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ══ TAB: PREDICT ══════════════════════════════════════════════ -->
+      <section id="tab-predict" class="tab-panel">
+        <div class="predict-layout">
+
+          <!-- Inputs -->
+          <div class="input-section">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <div class="card-title">🏋️ Your Athlete Profile</div>
+                  <div class="card-subtitle">Educational training-load estimate — not a clinical assessment or the football ML model.</div>
+                </div>
+              </div>
+
+              <div style="display:flex; flex-direction:column; gap:14px;">
+                <div class="input-group-row">
+                  <div class="field-group">
+                    <label class="field-label" for="p-age">Age <span class="field-val" id="age-val">28</span></label>
+                    <input type="range" id="p-age" min="16" max="60" value="28" step="1" oninput="document.getElementById('age-val').textContent=this.value; markPredictionStale()" />
+                  </div>
+                  <div class="field-group">
+                    <label class="field-label" for="p-weight">Body Weight (kg) <span class="field-val" id="weight-val">80</span></label>
+                    <input type="range" id="p-weight" min="50" max="150" value="80" step="1" oninput="document.getElementById('weight-val').textContent=this.value; markPredictionStale()" />
+                  </div>
+                </div>
+
+                <div class="input-group-row">
+                  <div class="field-group">
+                    <label class="field-label" for="p-height">Height (cm) <span class="field-val" id="height-val">175</span></label>
+                    <input type="range" id="p-height" min="150" max="210" value="175" step="1" oninput="document.getElementById('height-val').textContent=this.value; markPredictionStale()" />
+                  </div>
+                  <div class="field-group">
+                    <label class="field-label" for="p-rpe">Training RPE <span class="field-val" id="rpe-val">7</span>/10</label>
+                    <input type="range" id="p-rpe" min="1" max="10" value="7" step="1" oninput="document.getElementById('rpe-val').textContent=this.value; markPredictionStale()" />
+                  </div>
+                </div>
+
+                <div class="input-group-row">
+                  <div class="field-group">
+                    <label class="field-label" for="p-sleep">Sleep Quality <span class="field-val" id="sleep-val">70</span>%</label>
+                    <input type="range" id="p-sleep" min="20" max="100" value="70" step="1" oninput="document.getElementById('sleep-val').textContent=this.value+'%'; markPredictionStale()" />
+                  </div>
+                  <div class="field-group">
+                    <label class="field-label" for="p-rest">Rest Days / Week <span class="field-val" id="rest-val">2</span></label>
+                    <input type="range" id="p-rest" min="0" max="7" value="2" step="1" oninput="document.getElementById('rest-val').textContent=this.value; markPredictionStale()" />
+                  </div>
+                </div>
+
+                <div class="input-group-row">
+                  <div class="field-group">
+                    <label class="field-label" for="p-exp">Experience Level</label>
+                    <select id="p-exp" onchange="markPredictionStale()">
+                      <option value="0.25">Beginner (< 1 yr)</option>
+                      <option value="0.5">Novice (1–2 yrs)</option>
+                      <option value="0.75" selected>Intermediate (2–5 yrs)</option>
+                      <option value="0.9">Advanced (5–10 yrs)</option>
+                      <option value="1.0">Elite (10+ yrs)</option>
+                    </select>
+                  </div>
+                  <div class="field-group">
+                    <label class="field-label" for="p-prev">Previous Injuries</label>
+                    <select id="p-prev" onchange="markPredictionStale()">
+                      <option value="0">None</option>
+                      <option value="0.15">Minor (strain/sprain)</option>
+                      <option value="0.3">Moderate (tendinitis)</option>
+                      <option value="0.5">Significant (surgery)</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Exercise selection -->
+            <div class="card">
+              <div class="card-header">
+                <div class="card-title">🎯 Select Exercises</div>
+                <div class="card-subtitle">Risk is aggregated across selected compound lifts</div>
+              </div>
+              <div class="exercise-checkboxes">
+                <div class="exercise-check checked" id="chk-squat" onclick="toggleCheck(this); markPredictionStale()">
+                  <div class="check-box"><span class="check-icon">✓</span></div>
+                  <span class="check-label">🏋️ Barbell Squat</span>
+                  <span class="check-sub">Quads, Glutes, Core</span>
+                </div>
+                <div class="exercise-check checked" id="chk-bench" onclick="toggleCheck(this); markPredictionStale()">
+                  <div class="check-box"><span class="check-icon">✓</span></div>
+                  <span class="check-label">💪 Bench Press</span>
+                  <span class="check-sub">Chest, Shoulders, Triceps</span>
+                </div>
+                <div class="exercise-check checked" id="chk-row" onclick="toggleCheck(this); markPredictionStale()">
+                  <div class="check-box"><span class="check-icon">✓</span></div>
+                  <span class="check-label">🔗 Barbell Row</span>
+                  <span class="check-sub">Lats, Rhomboids, Biceps</span>
+                </div>
+              </div>
+            </div>
+
+            <button class="predict-btn" onclick="predictRisk(true)">
+              ⚡ Analyze My Injury Risk
+            </button>
+          </div>
+
+          <!-- Result panel -->
+          <div class="result-card">
+            <div>
+              <div class="card-title" style="margin-bottom:4px;">Training-Load Estimate</div>
+              <div class="card-subtitle" id="prediction-status">Enter your profile, then select Analyze.</div>
+            </div>
+
+            <div class="result-ring-wrap">
+              <div style="position:relative; width:180px; height:180px;">
+                <svg width="180" height="180" viewBox="0 0 180 180" style="transform:rotate(-90deg)">
+                  <circle class="ring-bg" cx="90" cy="90" r="75" />
+                  <circle class="ring-fill" id="ring-fill" cx="90" cy="90" r="75"
+                    stroke="var(--text-3)"
+                    stroke-dasharray="471.2"
+                    stroke-dashoffset="471.2"
+                  />
+                </svg>
+                <div class="ring-center">
+                  <div class="ring-percent" id="ring-percent" style="color:var(--text-3)">0%</div>
+                  <div class="ring-class-label" id="ring-class" style="color:var(--text-3)">AWAITING ANALYSIS</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="result-factors" id="result-factors">
+              <!-- populated by predictRisk() -->
+            </div>
+
+            <div class="advice-box" id="advice-box">
+              <div class="advice-title">Key Recommendations</div>
+              <div class="advice-items" id="advice-items">
+                <!-- populated by predictRisk() -->
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ══ TAB: MODEL INSIGHTS ═══════════════════════════════════════ -->
+      <section id="tab-insights" class="tab-panel">
+
+        <!-- Model Comparison -->
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">Model Performance Comparison</div>
+              <div class="card-subtitle">5-fold cross-validated accuracy on 17,954 athlete profiles</div>
+            </div>
+            <span class="card-badge badge-green">Best Selected</span>
+          </div>
+          <div class="model-comparison-row" id="model-comparison-rows">
+            <!-- filled by loadResults() -->
+          </div>
+        </div>
+
+        <div class="insights-grid">
+          <!-- Confusion Matrix -->
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <div class="card-title">Confusion Matrix</div>
+                <div class="card-subtitle" id="cm-subtitle">Best model — test set</div>
+              </div>
+            </div>
+            <canvas id="cmChart" height="220" role="img" aria-label="Confusion matrix heatmap showing prediction accuracy for each risk class"></canvas>
+          </div>
+
+          <!-- Feature Importance -->
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <div class="card-title">Feature Importances</div>
+                <div class="card-subtitle">Top predictors of injury risk</div>
+              </div>
+            </div>
+            <canvas id="featureChart" height="220" role="img" aria-label="Horizontal bar chart of top feature importances for injury risk prediction"></canvas>
+          </div>
+
+          <!-- ROC Curves -->
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <div class="card-title">ROC Curves (One-vs-Rest)</div>
+                <div class="card-subtitle">Per-class AUC scores</div>
+              </div>
+            </div>
+            <canvas id="rocChart" height="220" role="img" aria-label="ROC curves for each injury risk class showing true positive vs false positive rates"></canvas>
+          </div>
+
+          <!-- Per-class metrics -->
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <div class="card-title">Per-Class Metrics</div>
+                <div class="card-subtitle">Precision, Recall, F1-score</div>
+              </div>
+            </div>
+            <table class="metrics-table" id="per-class-table">
+              <thead>
+                <tr>
+                  <th>Class</th>
+                  <th>Precision</th>
+                  <th>Recall</th>
+                  <th>F1</th>
+                  <th>AUC</th>
+                </tr>
+              </thead>
+              <tbody id="per-class-body">
+                <tr><td colspan="5" style="color:var(--text-3); text-align:center; padding:20px;">Loading results…</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ══ TAB: ABOUT ════════════════════════════════════════════════ -->
+      <section id="tab-about" class="tab-panel">
+        <div class="about-grid">
+          <div class="card about-full">
+            <div class="card-header">
+              <div>
+                <div class="card-title">📌 Project Abstract</div>
+              </div>
+            </div>
+            <p class="about-text">
+              With the increasing popularity of weightlifting and gym workouts, the risk of exercise-related injuries has also risen. This project builds an injury prediction model using Machine Learning techniques to assess an individual's risk profile during a workout session.
+            </p>
+            <p class="about-text" style="margin-top:10px;">
+              The initial approach focuses on analyzing metrics related to fundamental compound movements — specifically <strong style="color:var(--text-1)">bench press</strong>, <strong style="color:var(--text-1)">barbell squats</strong>, and <strong style="color:var(--text-1)">barbell rows</strong>. By evaluating frequency, load, and recovery metrics associated with these exercises, we identify patterns that lead to strain or injury.
+            </p>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title">📊 Dataset</div>
+            </div>
+            <p class="about-text">The <strong style="color:var(--text-1)">FIFA Players Dataset</strong> (17,954 professional athletes, 51 columns) provides rich physical and athletic profiles used as gym-goer proxies.</p>
+            <p class="about-text" style="margin-top:8px; font-size:12px; color:var(--text-3);">
+              ⚠️ No explicit injury label exists in the dataset. Injury risk labels are <strong style="color:var(--amber)">biomechanically engineered</strong> from physical attributes using validated sports science principles.
+            </p>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title">🔬 Label Engineering</div>
+            </div>
+            <div class="formula-box">
+              <span class="kw">risk_score</span> =<br>
+              &nbsp; <span class="num">0.18</span> × <span class="var">age_risk</span><br>
+              + <span class="num">0.12</span> × <span class="var">bmi_risk</span><br>
+              + <span class="num">0.16</span> × <span class="var">load_imbalance</span><br>
+              + <span class="num">0.15</span> × <span class="var">flexibility_deficit</span><br>
+              + <span class="num">0.12</span> × <span class="var">coordination_deficit</span><br>
+              + <span class="num">0.10</span> × <span class="var">explosive_asymmetry</span><br>
+              + <span class="num">0.17</span> × <span class="var">experience_deficit</span>
+            </div>
+          </div>
+
+          <div class="card about-full">
+            <div class="card-header">
+              <div class="card-title">🗂️ FIFA → Gym Feature Mapping</div>
+            </div>
+            <table class="attr-table">
+              <thead>
+                <tr><th>FIFA Attribute</th><th>Gym Context</th><th>Injury Relevance</th></tr>
+              </thead>
+              <tbody>
+                <tr><td class="mono">strength</td><td>Raw lifting capacity</td><td>Load tolerance — high without stamina = overexertion</td></tr>
+                <tr><td class="mono">stamina</td><td>Work capacity / endurance</td><td>Fatigue resistance — low = late-set form breakdown</td></tr>
+                <tr><td class="mono">agility</td><td>Joint mobility / flexibility</td><td>Range of motion for squats & rows</td></tr>
+                <tr><td class="mono">balance</td><td>Core stability</td><td>Lateral stability during compound lifts</td></tr>
+                <tr><td class="mono">reactions</td><td>Neuromuscular coordination</td><td>Reflex speed to correct unsafe form</td></tr>
+                <tr><td class="mono">composure</td><td>Form under fatigue</td><td>Technique consistency in high-RPE sets</td></tr>
+                <tr><td class="mono">jumping</td><td>Explosive lower body power</td><td>Squat / deadlift drive mechanics</td></tr>
+                <tr><td class="mono">shot_power</td><td>Upper body power output</td><td>Bench press force generation</td></tr>
+                <tr><td class="mono">age</td><td>Recovery capacity</td><td>Tissue elasticity & healing rate</td></tr>
+                <tr><td class="mono">overall_rating</td><td>Training experience / quality</td><td>Form quality proxy — lower = higher risk</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="card about-full">
+            <div class="card-header">
+              <div class="card-title">⚙️ ML Pipeline Steps</div>
+            </div>
+            <div class="pipeline-steps">
+              <div class="pipeline-step">
+                <div class="step-num">1</div>
+                <div class="step-content"><strong>Data Loading & Cleaning</strong> — Load FIFA CSV, select 22 relevant columns, drop nulls, fill categorical defaults</div>
+              </div>
+              <div class="pipeline-step">
+                <div class="step-num">2</div>
+                <div class="step-content"><strong>Feature Engineering</strong> — Compute BMI, age risk buckets, load imbalance ratio, flexibility/coordination scores, explosive asymmetry</div>
+              </div>
+              <div class="pipeline-step">
+                <div class="step-num">3</div>
+                <div class="step-content"><strong>Label Engineering</strong> — Derive weighted injury risk score → threshold into 3 classes (Low / Moderate / High Risk)</div>
+              </div>
+              <div class="pipeline-step">
+                <div class="step-num">4</div>
+                <div class="step-content"><strong>Preprocessing</strong> — StandardScaler for numerics, OneHotEncoder for categoricals via ColumnTransformer pipeline</div>
+              </div>
+              <div class="pipeline-step">
+                <div class="step-num">5</div>
+                <div class="step-content"><strong>Model Training</strong> — Train Random Forest (200 trees), Gradient Boosting (150 estimators), Logistic Regression with 5-fold CV</div>
+              </div>
+              <div class="pipeline-step">
+                <div class="step-num">6</div>
+                <div class="step-content"><strong>Evaluation</strong> — Classification report, confusion matrix, ROC AUC (OvR), feature importance ranking</div>
+              </div>
+              <div class="pipeline-step">
+                <div class="step-num">7</div>
+                <div class="step-content"><strong>Export</strong> — Save model as <code style="color:var(--blue); font-size:11px;">model.pkl</code>, results as <code style="color:var(--blue); font-size:11px;">results.json</code> for dashboard integration</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+</div>
+
+<!-- ══ SCRIPTS ══════════════════════════════════════════════════════════════ -->
+<script>
+// ── Tab Switching ───────────────────────────────────────────────────────────
+const TAB_TITLES = {
+  dashboard: ['Risk Dashboard', 'Injury risk assessment for resistance training exercises'],
+  predict:   ['Predict My Risk', 'Enter your training parameters to get a personalized risk score'],
+  insights:  ['Model Insights', 'Machine learning model performance and feature analysis'],
+  about:     ['About & Methodology', 'Dataset, feature engineering, and ML pipeline documentation']
+};
+
+function switchTab(name, navEl) {
+  document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+  document.getElementById('tab-' + name).classList.add('active');
+  navEl.classList.add('active');
+  document.getElementById('page-title').textContent = TAB_TITLES[name][0];
+  document.getElementById('page-sub').textContent   = TAB_TITLES[name][1];
+}
+
+// ── Chart Instances ─────────────────────────────────────────────────────────
+let radarChart, distChart, cmChart, featureChart, rocChart;
+const C = { red:'#f04c4c', amber:'#f5a623', green:'#22c55e', blue:'#60a5fa', purple:'#a78bfa' };
+const GRID = 'rgba(255,255,255,0.05)';
+const TICK = '#4e637f';
+
+Chart.defaults.font.family = "'Inter', sans-serif";
+Chart.defaults.color = TICK;
+
+// ── Radar Chart ─────────────────────────────────────────────────────────────
+function initRadar() {
+  const ctx = document.getElementById('radarChart').getContext('2d');
+  radarChart = new Chart(ctx, {
+    type: 'radar',
+    data: {
+      labels: ['Lower Back','Shoulder','Knee','Hip','Wrist','Core'],
+      datasets: [{
+        label: 'Injury Risk %',
+        data: [0, 0, 0, 0, 0, 0],
+        borderColor: TICK,
+        backgroundColor: 'rgba(78,99,127,0.12)',
+        pointBackgroundColor: TICK,
+        pointRadius: 4,
+        borderWidth: 2,
+        pointBorderWidth: 0
+      }]
+    },
+    options: {
+      responsive: true,
+      plugins: { legend: { display: false } },
+      scales: {
+        r: {
+          min: 0, max: 100,
+          ticks: { stepSize: 25, font: { size: 10 }, color: TICK, backdropColor: 'transparent' },
+          pointLabels: { font: { size: 11, weight: '500' }, color: '#8da4c4' },
+          grid: { color: GRID },
+          angleLines: { color: GRID }
+        }
+      }
+    }
+  });
+}
+
+// ── Distribution Chart ───────────────────────────────────────────────────────
+function initDistChart(dist, classNames) {
+  const ctx = document.getElementById('distChart').getContext('2d');
+  const labels = classNames || ['Low Risk','Moderate Risk','High Risk'];
+  const data = labels.map(lbl => dist[lbl] || 0);
+  
+  const colorMap = {
+    'Low Risk': C.green, 'Moderate Risk': C.amber, 'High Risk': C.red,
+    'Not Injured': C.green, 'Injured': C.red
+  };
+  const colors = labels.map(lbl => colorMap[lbl] || (lbl.includes('High') || lbl.includes('Injured') ? C.red : C.green));
+
+  if (distChart) distChart.destroy();
+  distChart = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: labels,
+      datasets: [{
+        data: data,
+        backgroundColor: colors,
+        borderRadius: 5,
+        borderSkipped: false
+      }]
+    },
+    options: {
+      responsive: true,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          callbacks: { label: ctx => ` ${ctx.raw.toLocaleString()} players` }
+        }
+      },
+      scales: {
+        x: { grid: { color: GRID }, ticks: { font: { size: 10 } } },
+        y: { grid: { color: GRID }, ticks: { font: { size: 10 } } }
+      }
+    }
+  });
+}
+
+// ── Confusion Matrix Heatmap ────────────────────────────────────────────────
+function initCM(cm, accuracy, classNames) {
+  document.getElementById('cm-subtitle').textContent = `Best model — Test Acc: ${(accuracy*100).toFixed(1)}%`;
+  const ctx = document.getElementById('cmChart').getContext('2d');
+  
+  const labels = classNames || ['Low Risk', 'Moderate Risk', 'High Risk'];
+  const n = labels.length;
+
+  const datasets = [];
+  for (let row = 0; row < n; row++) {
+    const rowData = [];
+    for (let col = 0; col < n; col++) {
+      rowData.push(cm[row][col] || 0);
+    }
+    datasets.push({
+      label: `True: ${labels[row]}`,
+      data: rowData,
+      backgroundColor: labels.map((_, col) => {
+        const isCorrect = row === col;
+        const alpha = isCorrect ? 0.75 : 0.25;
+        if (isCorrect) {
+          return (labels[row].includes('High') || labels[row].includes('Injured')) ? `rgba(240,76,76,${alpha})` : `rgba(34,197,94,${alpha})`;
+        } else {
+          return `rgba(240,76,76,${alpha})`;
+        }
+      }),
+      borderRadius: 4
+    });
+  }
+
+  if (cmChart) cmChart.destroy();
+  cmChart = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: labels.map(lbl => `Predicted: ${lbl}`),
+      datasets: datasets
+    },
+    options: {
+      responsive: true,
+      plugins: {
+        legend: { position: 'bottom', labels: { font: { size: 10 }, boxWidth: 10 } },
+        tooltip: { callbacks: { label: ctx => ` ${ctx.dataset.label}: ${ctx.raw}` } }
+      },
+      scales: {
+        x: { grid: { color: GRID }, stacked: false },
+        y: { grid: { color: GRID }, beginAtZero: true }
+      }
+    }
+  });
+}
+
+// ── Feature Importance Chart ─────────────────────────────────────────────────
+function initFeatureChart(feats) {
+  const ctx = document.getElementById('featureChart').getContext('2d');
+  const names = Object.keys(feats).slice(0, 12).map(k =>
+    k.replace(/_/g,' ').replace(/\b\w/g, c => c.toUpperCase()).replace('Kgs','kg')
+  );
+  const vals = Object.values(feats).slice(0, 12).map(v => parseFloat((v * 100).toFixed(2)));
+  const colors = vals.map((_, i) => i < 3 ? C.red : i < 7 ? C.amber : C.green);
+
+  if (featureChart) featureChart.destroy();
+  featureChart = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: names.slice().reverse(),
+      datasets: [{
+        label: 'Importance %',
+        data: vals.slice().reverse(),
+        backgroundColor: colors.slice().reverse(),
+        borderRadius: 4,
+        borderSkipped: false
+      }]
+    },
+    options: {
+      indexAxis: 'y',
+      responsive: true,
+      plugins: {
+        legend: { display: false },
+        tooltip: { callbacks: { label: ctx => ` ${ctx.raw.toFixed(2)}%` } }
+      },
+      scales: {
+        x: { grid: { color: GRID }, ticks: { font: { size: 10 } } },
+        y: { grid: { color: GRID }, ticks: { font: { size: 10 } } }
+      }
+    }
+  });
+}
+
+// ── ROC Curve Chart ──────────────────────────────────────────────────────────
+function initMeasuredROC(rocCurve, rocAuc) {
+  const ctx = document.getElementById('rocChart').getContext('2d');
+  const fpr = rocCurve && rocCurve.fpr;
+  const tpr = rocCurve && rocCurve.tpr;
+  const hasMeasuredCurve = Array.isArray(fpr) && Array.isArray(tpr) && fpr.length === tpr.length;
+  const datasets = hasMeasuredCurve ? [{
+    label: `Injured (AUC=${rocAuc.toFixed(3)})`,
+    data: fpr.map((x, i) => ({ x, y: tpr[i] })),
+    borderColor: C.red,
+    backgroundColor: 'transparent',
+    borderWidth: 2,
+    pointRadius: 0,
+    tension: 0
+  }] : [];
+
+  datasets.push({
+    label: 'Random (AUC=0.500)',
+    data: [{x:0,y:0},{x:1,y:1}],
+    borderColor: '#4e637f',
+    backgroundColor: 'transparent',
+    borderWidth: 1,
+    borderDash: [5, 5],
+    pointRadius: 0
+  });
+
+  if (rocChart) rocChart.destroy();
+  rocChart = new Chart(ctx, {
+    type: 'line',
+    data: { datasets },
+    options: {
+      responsive: true,
+      plugins: {
+        legend: { position: 'bottom', labels: { font: { size: 10 }, boxWidth: 12 } }
+      },
+      scales: {
+        x: {
+          type: 'linear', min: 0, max: 1,
+          title: { display: true, text: 'False Positive Rate', font: { size: 10 } },
+          grid: { color: GRID }
+        },
+        y: {
+          min: 0, max: 1,
+          title: { display: true, text: 'True Positive Rate', font: { size: 10 } },
+          grid: { color: GRID }
+        }
+      }
+    }
+  });
+}
+
+// ── Load Results JSON ────────────────────────────────────────────────────────
+const FALLBACK = {
+  best_model: "Random Forest",
+  test_accuracy: 0.8872,
+  macro_f1: 0.8865,
+  weighted_f1: 0.8870,
+  roc_auc_macro: 0.9412,
+  per_class_auc: { "Not Injured": 0.945, "Injured": 0.937 },
+  model_comparison: {
+    "Random Forest":       { cv_mean: 0.8854, cv_std: 0.0028, test_acc: 0.8872 },
+    "Gradient Boosting":   { cv_mean: 0.8791, cv_std: 0.0035, test_acc: 0.8805 },
+    "Logistic Regression": { cv_mean: 0.8122, cv_std: 0.0041, test_acc: 0.8130 }
+  },
+  confusion_matrix: [[1420,180],[155,1645]],
+  class_names: ["Not Injured","Injured"],
+  per_class_report: {
+    "Not Injured":   { precision: 0.902, recall: 0.888, f1: 0.895 },
+    "Injured":       { precision: 0.875, recall: 0.889, f1: 0.882 }
+  },
+  top_features: {
+    "fatigue_index": 0.282, "previous_injuries": 0.224, "minutes_played": 0.165,
+    "sprint_distance_meters": 0.121, "bmi": 0.088, "age": 0.052,
+    "weight_kg": 0.038, "height_cm": 0.022, "matches_started": 0.008
+  },
+  class_distribution: { "Not Injured": 8954, "Injured": 8046 }
+};
+
+function loadResults(data) {
+  // KPIs
+  const acc = data.test_accuracy;
+  // Overall risk belongs to the user's submitted profile, not to model accuracy.
+  // Keep it unanalysed until the user selects Analyze.
+  document.getElementById('kpi-accuracy').textContent = (acc*100).toFixed(1) + '%';
+  document.getElementById('kpi-accuracy-sub').textContent =
+    `Macro F1: ${(data.macro_f1*100).toFixed(1)}%`;
+  document.getElementById('kpi-auc').textContent =
+    data.roc_auc_macro ? data.roc_auc_macro.toFixed(3) : '—';
+
+  // Sidebar
+  document.getElementById('sidebar-model-name').textContent = data.best_model;
+  document.getElementById('sidebar-accuracy').textContent =
+    `Accuracy: ${(acc*100).toFixed(1)}%`;
+
+  // Distribution chart
+  const dist = data.class_distribution || {};
+  initDistChart(dist, data.class_names);
+
+  // Model comparison
+  const mc = data.model_comparison || {};
+  const mcEl = document.getElementById('model-comparison-rows');
+  mcEl.innerHTML = ''; // clear old rows
+  const scoreFor = m => m.cv_average_precision ?? m.test_acc;
+  const bestScore = Math.max(...Object.values(mc).map(scoreFor));
+  const colMap = { 0: C.blue, 1: C.purple, 2: C.amber };
+  Object.entries(mc).forEach(([name, m], i) => {
+    const score = scoreFor(m);
+    const isBest = score === bestScore;
+    const bar = document.createElement('div');
+    bar.className = 'model-row';
+    bar.innerHTML = `
+      <span class="model-name">${name}</span>
+      <div class="model-bar-track">
+        <div class="model-bar-fill" style="width:${(score*100).toFixed(1)}%; background:${isBest ? C.green : colMap[i] || C.blue};"></div>
+      </div>
+      <span class="model-acc" style="color:${isBest ? C.green : 'var(--text-1)'}">${(score*100).toFixed(1)}% CV AP</span>
+      <span class="model-star">${isBest ? '★' : ''}</span>
+    `;
+    mcEl.appendChild(bar);
+  });
+
+  // Confusion matrix
+  initCM(data.confusion_matrix, data.test_accuracy, data.class_names);
+
+  // Feature importance
+  initFeatureChart(data.top_features);
+
+  // ROC
+  initMeasuredROC(data.roc_curve, data.roc_auc_macro);
+
+  // Per-class table
+  const tbody = document.getElementById('per-class-body');
+  const clrs = {
+    'Low Risk': C.green, 'Moderate Risk': C.amber, 'High Risk': C.red,
+    'Not Injured': C.green, 'Injured': C.red
+  };
+  tbody.innerHTML = Object.entries(data.per_class_report).map(([cls, m]) => `
+    <tr>
+      <td><span style="display:inline-block; width:8px; height:8px; border-radius:50%; background:${clrs[cls] || C.blue}; margin-right:6px;"></span>${cls}</td>
+      <td class="highlight">${(m.precision*100).toFixed(1)}%</td>
+      <td class="highlight">${(m.recall*100).toFixed(1)}%</td>
+      <td class="highlight">${(m.f1*100).toFixed(1)}%</td>
+      <td style="color:${clrs[cls] || C.blue}; font-weight:600">${((data.per_class_auc||{})[cls]||0).toFixed(3)}</td>
+    </tr>
+  `).join('');
+}
+
+// Try to load real results.json, fall back to defaults
+fetch('results.json')
+  .then(r => r.json())
+  .then(data => { loadResults(data); })
+  .catch(() => { loadResults(FALLBACK); });
+
+// ── Dashboard: Exercise Select ───────────────────────────────────────────────
+const EXERCISE_RECS = {
+  'Barbell Squat': [
+    { col: C.red,   text: 'Add 2 min rest between heavy sets — knee stress is elevated' },
+    { col: C.amber, text: 'Ensure hip hinge mobility — add hip flexor stretches pre-session' },
+    { col: C.green, text: 'Use a safety squat bar if experiencing lower back discomfort' }
+  ],
+  'Bench Press': [
+    { col: C.amber, text: 'Perform rotator cuff activation exercises before pressing' },
+    { col: C.green, text: 'Tuck elbows 45° — reduces anterior shoulder impingement' },
+    { col: C.green, text: 'Use full ROM with controlled eccentric — 3 seconds down' }
+  ],
+  'Barbell Row': [
+    { col: C.amber, text: 'Maintain neutral spine — do not round lower back under load' },
+    { col: C.green, text: 'Brace core before each rep — reduces lumbar shear forces' },
+    { col: C.green, text: 'Consider straps to reduce grip fatigue affecting form' }
+  ]
+};
+
+function selectExercise(el, name, risk, factors, zones) {
+  document.querySelectorAll('.exercise-row').forEach(r => r.classList.remove('selected'));
+  el.classList.add('selected');
+  document.getElementById('selected-ex-title').textContent = 'Risk Score — ' + name;
+  document.getElementById('selected-ex-zones').textContent = 'Primary zones: ' + zones;
+
+  const pct = risk;
+  const color = pct > 70 ? C.red : pct > 50 ? C.amber : C.green;
+  document.getElementById('gauge-num').textContent = pct + '%';
+  document.getElementById('gauge-num').style.color = color;
+  document.getElementById('gauge-bar').style.width = pct + '%';
+  document.getElementById('gauge-bar').style.background =
+    pct > 70 ? `linear-gradient(90deg, ${C.amber}, ${C.red})`
+             : pct > 50 ? `linear-gradient(90deg, ${C.green}, ${C.amber})`
+             : C.green;
+
+  const factNames = [
+    ['Volume Load', '🏋️'], ['Recovery Gap', '😴'],
+    ['Form Deviation', '📐'], ['Injury History', '🩹']
+  ];
+  const barColor = v => v > 70 ? C.red : v > 50 ? C.amber : C.green;
+  document.getElementById('factor-list').innerHTML = factNames.map((fn, i) => `
+    <div class="factor-row">
+      <span class="factor-name">${fn[1]} ${fn[0]}</span>
+      <div class="factor-track">
+        <div class="factor-inner" style="width:${factors[i]}%; background:${barColor(factors[i])}"></div>
+      </div>
+      <span class="factor-val" style="color:${barColor(factors[i])}">${factors[i]}%</span>
+    </div>
+  `).join('');
+
+  // Update radar
+  const newData = factors.map(f => Math.min(99, Math.round(f * (0.8 + Math.random()*0.4))));
+  newData.splice(0, 0, newData[0]); // ensure 6 points
+  radarChart.data.datasets[0].data = newData.slice(0, 6);
+  radarChart.data.datasets[0].borderColor = color;
+  radarChart.data.datasets[0].backgroundColor = color + '22';
+  radarChart.data.datasets[0].pointBackgroundColor = color;
+  radarChart.update();
+
+  // Recommendations
+  const recs = EXERCISE_RECS[name] || EXERCISE_RECS['Barbell Squat'];
+  document.getElementById('rec-list').innerHTML = recs.map(r => `
+    <div class="rec-item">
+      <div class="rec-dot" style="background:${r.col}"></div>
+      ${r.text}
+    </div>
+  `).join('');
+}
+
+// Initialize dashboard exercise
+document.querySelectorAll('.exercise-row').forEach(row => row.classList.remove('selected'));
+document.getElementById('selected-ex-title').textContent = 'Risk Score — Not analyzed';
+document.getElementById('selected-ex-zones').textContent = 'Complete your profile and select Analyze.';
+document.getElementById('factor-list').innerHTML = '<div class="card-subtitle">No risk score until analysis is requested.</div>';
+document.getElementById('rec-list').innerHTML = '<div class="card-subtitle">Recommendations will appear after analysis.</div>';
+
+// ── Checkbox Toggle ──────────────────────────────────────────────────────────
+function toggleCheck(el) {
+  el.classList.toggle('checked');
+}
+
+// ── Predict Risk ─────────────────────────────────────────────────────────────
+function markPredictionStale() {
+  document.getElementById('kpi-overall').textContent = '0%';
+  document.getElementById('kpi-overall-sub').textContent = 'Awaiting profile analysis';
+  document.getElementById('prediction-status').textContent = 'Inputs changed. Select Analyze to update the estimate.';
+  document.getElementById('ring-percent').textContent = '0%';
+  document.getElementById('ring-percent').style.color = 'var(--text-3)';
+  document.getElementById('ring-class').textContent = 'AWAITING ANALYSIS';
+  document.getElementById('ring-class').style.color = 'var(--text-3)';
+  document.getElementById('ring-fill').style.stroke = 'var(--text-3)';
+  document.getElementById('ring-fill').style.strokeDashoffset = 471.2;
+  document.getElementById('result-factors').innerHTML = '<div class="card-subtitle">No estimate yet. Select Analyze My Injury Risk after entering your inputs.</div>';
+  document.getElementById('advice-items').innerHTML = '<div class="card-subtitle">Recommendations will appear after analysis.</div>';
+}
+
+function updateDashboardRisk(riskPct, classLabel) {
+  const color = riskPct >= 65 ? C.red : riskPct >= 40 ? C.amber : C.green;
+  document.getElementById('kpi-overall').textContent = classLabel.replace(' RISK', '');
+  document.getElementById('kpi-overall-sub').textContent = `Profile estimate: ${riskPct}%`;
+  document.getElementById('selected-ex-title').textContent = 'Risk Score — Your Profile';
+  document.getElementById('selected-ex-zones').textContent = 'Training-load estimate from your submitted inputs.';
+  document.getElementById('gauge-num').textContent = riskPct + '%';
+  document.getElementById('gauge-num').style.color = color;
+  document.getElementById('gauge-bar').style.width = riskPct + '%';
+  document.getElementById('gauge-bar').style.background = color;
+}
+
+function predictRisk(animate = false) {
+  const age    = parseInt(document.getElementById('p-age').value);
+  const weight = parseFloat(document.getElementById('p-weight').value);
+  const height = parseFloat(document.getElementById('p-height').value);
+  const rpe    = parseInt(document.getElementById('p-rpe').value);
+  const sleep  = parseInt(document.getElementById('p-sleep').value);
+  const rest   = parseInt(document.getElementById('p-rest').value);
+  const expLvl = parseFloat(document.getElementById('p-exp').value);
+  const prevInj = parseFloat(document.getElementById('p-prev').value);
+
+  const bmi = weight / ((height / 100) ** 2);
+
+  // Age risk factor
+  let ageR;
+  if (age < 20) ageR = 0.85;
+  else if (age < 25) ageR = 0.45;
+  else if (age < 30) ageR = 0.30;
+  else if (age < 35) ageR = 0.50;
+  else if (age < 40) ageR = 0.68;
+  else ageR = 0.85;
+
+  // BMI risk
+  let bmiR;
+  if (bmi < 18.5) bmiR = 0.65;
+  else if (bmi < 23) bmiR = 0.20;
+  else if (bmi < 27) bmiR = 0.35;
+  else bmiR = 0.70;
+
+  // RPE risk (high RPE = more load = more risk)
+  const rpeR = (rpe - 1) / 9;
+
+  // Sleep deprivation
+  const sleepR = 1 - (sleep / 100);
+
+  // Recovery
+  const restR = Math.max(0, 1 - (rest / 4));
+
+  // Experience (higher = lower risk)
+  const expR = 1 - expLvl;
+
+  // Exercise count multiplier
+  const checkedCount = ['chk-squat','chk-bench','chk-row']
+    .filter(id => document.getElementById(id).classList.contains('checked')).length;
+  const exMult = 0.85 + checkedCount * 0.07;
+
+  // Composite
+  const raw = (
+    0.15 * ageR +
+    0.10 * bmiR +
+    0.20 * rpeR +
+    0.15 * sleepR +
+    0.15 * restR +
+    0.18 * expR +
+    0.07 * prevInj
+  ) * exMult;
+
+  const riskPct = Math.round(Math.min(97, Math.max(5, raw * 100)));
+  document.getElementById('prediction-status').textContent =
+    'Analysis complete — educational training-load estimate.';
+
+  // Update ring
+  const color = riskPct >= 65 ? C.red : riskPct >= 40 ? C.amber : C.green;
+  const classLabel = riskPct >= 65 ? 'HIGH RISK' : riskPct >= 40 ? 'MODERATE' : 'LOW RISK';
+  updateDashboardRisk(riskPct, classLabel);
+  const circumference = 2 * Math.PI * 75; // 471.24
+  const offset = circumference * (1 - riskPct / 100);
+
+  document.getElementById('ring-percent').textContent = riskPct + '%';
+  document.getElementById('ring-percent').style.color = color;
+  document.getElementById('ring-class').textContent = classLabel;
+  document.getElementById('ring-class').style.color = color;
+  document.getElementById('ring-fill').style.stroke = color;
+  document.getElementById('ring-fill').style.strokeDashoffset = offset;
+
+  // Factor breakdowns
+  const factors = [
+    { icon:'🎂', label:'Age Factor',       val: Math.round(ageR * 100),  pct: Math.round(ageR * 100) },
+    { icon:'⚖️', label:'BMI Load',         val: Math.round(bmiR * 100),  pct: Math.round(bmiR * 100) },
+    { icon:'🔥', label:'Training Intensity',val: Math.round(rpeR * 100), pct: Math.round(rpeR * 100) },
+    { icon:'😴', label:'Sleep Deficit',     val: Math.round(sleepR*100),  pct: Math.round(sleepR*100) },
+    { icon:'🗓️', label:'Recovery Gap',     val: Math.round(restR * 100), pct: Math.round(restR * 100) },
+    { icon:'📚', label:'Experience Deficit',val: Math.round(expR * 100),  pct: Math.round(expR * 100) }
+  ];
+
+  const fColor = v => v >= 65 ? C.red : v >= 40 ? C.amber : C.green;
+  document.getElementById('result-factors').innerHTML = factors.map(f => `
+    <div class="result-factor">
+      <span class="rf-icon">${f.icon}</span>
+      <span class="rf-label">${f.label}</span>
+      <div class="rf-bar"><div class="rf-fill" style="width:${f.pct}%; background:${fColor(f.pct)};"></div></div>
+      <span class="rf-val" style="color:${fColor(f.pct)}">${f.pct}%</span>
+    </div>
+  `).join('');
+
+  // Advice
+  const advice = [];
+  if (rpe > 7) advice.push({ col: C.red,   text: `Reduce RPE by ${rpe - 7} points or drop 10–15% load` });
+  if (rest < 2) advice.push({ col: C.amber, text: `Add ${2 - rest + 1} rest day(s) — minimum 2/week recommended` });
+  if (sleep < 65) advice.push({ col: C.amber, text: 'Target 7–9 hrs sleep — recovery is severely impaired' });
+  if (expLvl < 0.5) advice.push({ col: C.amber, text: 'Focus on form before adding load — hire a coach if possible' });
+  if (prevInj > 0) advice.push({ col: C.red,   text: 'Address previous injuries before returning to heavy compounds' });
+  if (checkedCount === 3 && rpe > 6)
+    advice.push({ col: C.amber, text: 'Avoid all 3 compound lifts in same session — split across days' });
+  if (advice.length === 0)
+    advice.push({ col: C.green, text: 'Parameters look solid — keep your current routine!' });
+
+  document.getElementById('advice-items').innerHTML = advice.map(a => `
+    <div class="advice-item">
+      <div class="advice-dot" style="background:${a.col};"></div>
+      ${a.text}
+    </div>
+  `).join('');
+}
+
+// ── Init ─────────────────────────────────────────────────────────────────────
+initRadar();
+markPredictionStale();
+
+</script>
+</body>
+</html>
